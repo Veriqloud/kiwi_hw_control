@@ -2,7 +2,7 @@
 
 # This is a helper for updating and building the software stack
 #
-# There are three github repos: kiwi_hw_control, qline_backend, hw_sim
+# There are two github repos: kiwi_hw_control and qline_backend
 # Rust programs to build: gc, qber, gen_config, hw_sim, node, kms
 # All programs are "installed" into ~/bin/
 #
@@ -10,8 +10,8 @@
 
 
 # location of the repos
-hw_sim=../../hw_sim
 qline_backend=../../qline_backend
+hw_sim=$qline_backend/hw_sim
 bin=~/bin
 
 
@@ -94,11 +94,6 @@ build(){
     cargo build --release
     cd $OLDPWD
     
-    printf "${blue}building auto_setup...${NC}\n"
-    cd $qline_backend/auto_setup
-    cargo update
-    cargo build --release
-    cd $OLDPWD
 }
 
 install(){
@@ -117,7 +112,6 @@ install(){
 
     cp -v $qline_backend/target/release/node $bin/vqnode
     cp -v $qline_backend/target/release/km-server $bin
-    cp -v $qline_backend/target/release/auto_setup $bin
 
 }
 
@@ -125,7 +119,7 @@ uninstall(){
     printf "${blue}removing ...${NC}\n"
 
     cd $bin
-    rm -v gc_alice gc_bob qber_alice qber_bob gen_config simulator vqnode km-server auto_setup
+    rm -v gc_alice gc_bob qber_alice qber_bob gen_config simulator vqnode km-server
 }
 
 # Check that exactly one argument is provided
