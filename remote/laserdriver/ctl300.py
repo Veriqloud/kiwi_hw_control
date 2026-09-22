@@ -4,11 +4,12 @@
 115200 8N1, no flow control, commands terminated \\r\\n. The board echoes each
 command, returns the value, then a ">>" prompt.
 
-Every Alice carries two drivers, one per laser, so every invocation names the
-laser it means:
+Every invocation names the laser it means -- the ETS Alices carry two drivers,
+one per laser, and qline1 carries one:
 
-  -w 1310                   LD-PD 1310 nm
-  -w 1510                   LD4B 1510 nm DFB
+  -w 1310                   LD-PD 1310 nm            (ETS)
+  -w 1510                   LD4B 1510 nm DFB         (ETS)
+  -w 1550                   1550 nm, 500 mA MAX Iop  (qline1, single driver)
 
 The two FT232H bridges report no serial number, so which of them becomes
 /dev/ttyUSB0 is decided by enumeration order and changes across reboots -- the
@@ -19,6 +20,12 @@ the board keeps it across power cycles, and 120 vs 350 mA tells the two lasers
 apart with no room for a near miss.  A board still at the 400 mA power-on
 default carries no configuration and therefore no identity; it can only be
 reached with an explicit --port, which is what programming a fresh board needs.
+
+The 1550 is the exception: its ilmax is 400, the same number as the power-on
+default, so -w 1550 also matches a board that lost its configuration.  That is
+acceptable because qline1 has exactly one driver and nothing else to confuse it
+with; there, a lost configuration shows as rtset back at the board default
+rather than as an ilmax mismatch.
 
 Subcommands:
   query                     read-only dump of the interesting registers
@@ -49,6 +56,7 @@ be found by -w yet, so name it by port the first time; afterwards -w finds it:
 
     save -w 1310 --port /dev/serial/by-path/<...> -c 200   # LD-PD 1310
     save -w 1510 --port /dev/serial/by-path/<...> -c 115   # LD4B 1510
+    save -w 1550 --port /dev/serial/by-path/<...> -c 236   # qline1 1550
 
 `--ilmax`, `-r/--rtset`, `--rtmin` and `--rtmax` default to the values for the
 laser named by -w (see LASERS below); an explicit flag still wins.  The LD4B
@@ -70,11 +78,18 @@ LASERS = {
                rtmin=8144.6, rtmax=12122.9),
     1510: dict(model="LD4B 1510", ilmax=120.0, rtset=9939.4,
                rtmin=7986.9, rtmax=12471.3),
+    # qline1's single laser (Koheron CTL300E S/N 13987).  rtset is 29 C by the
+    # Steinhart-Hart coefficients of Alice's config/laser.txt, which is what the
+    # board ran on before ctl300; the thermistor law below puts 29 C at 8470,
+    # so `temp -T 29` lands ~0.2 C off this value.  The window is the board's
+    # power-on default, never narrowed.
+    1550: dict(model="1550", ilmax=400.0, rtset=8407.0,
+               rtmin=5000.0, rtmax=15000.0),
 }
 
 # The board's power-on ilmax.  50 mA above the LD-PD's absolute maximum and 280
-# above the LD4B's, so it is never a configured value -- seeing it means the
-# saved config did not load.
+# above the LD4B's, so on the ETS boards seeing it means the saved config did
+# not load.  The 1550 runs at exactly this limit (see the module docstring).
 UNPROGRAMMED_ILMAX = 400.0
 
 QUERY_SET = ["version", "err", "lason", "tecon", "lckon", "tprot", "ilmax",
@@ -306,7 +321,7 @@ def do_query(d):
         print(f"  {q:8} {d.cmd(q)}")
 
 
-def do_up(d, current, rtarget, rtmin, rtmax, settle_tol, timeout):
+def do_up(d, current, expected_ilmax, rtarget, rtmin, rtmax, settle_tol, timeout):
     err = d.cmd("err")
     print(f"  err          {err}" + ("  (latched, clearing)" if err.strip() != "0" else ""))
     if err.strip() != "0":
@@ -325,7 +340,7 @@ def do_up(d, current, rtarget, rtmin, rtmax, settle_tol, timeout):
     # this board came up on defaults rather than on its own config.
     ilmax = d.num("ilmax")
     print(f"  ilmax        {ilmax} mA  (limit, not written)")
-    if ilmax == 400:
+    if ilmax == UNPROGRAMMED_ILMAX and expected_ilmax != UNPROGRAMMED_ILMAX:
         print("  !! ilmax is at the 400 mA power-on default -- this board did not "
               "load its saved config.\n"
               "     Check CFG is tied to 3V3 and `save` it before running it up.")
@@ -566,7 +581,7 @@ if __name__ == "__main__":
                    help="thermistor setpoint, ohm (9939.4 = 25.00 C, the sheet's Tc)")
     p.add_argument("--ilmax", type=float, default=None,
                    help="software current limit, mA -- save only, up never writes it "
-                        "(LD4B spec MAX Iop is 120, do not raise)")
+                        "(LD4B spec MAX Iop is 120, do not raise; the 1550's is 500)")
     p.add_argument("--rtmin", type=float, default=None, help="hot limit, ohm")
     p.add_argument("--rtmax", type=float, default=None, help="cold limit, ohm")
     p.add_argument("--tol", type=float, default=20.0, help="settle tolerance, ohm")
@@ -589,8 +604,8 @@ if __name__ == "__main__":
         if args.action == "query":
             do_query(d)
         elif args.action == "up":
-            do_up(d, args.current, args.rtset, args.rtmin, args.rtmax,
-                  args.tol, args.timeout)
+            do_up(d, args.current, args.ilmax, args.rtset, args.rtmin,
+                  args.rtmax, args.tol, args.timeout)
         elif args.action == "save":
             do_save(d, args.current, args.ilmax, args.rtset, args.rtmin,
                     args.rtmax, args.tecon)

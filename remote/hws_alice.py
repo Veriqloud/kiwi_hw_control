@@ -258,7 +258,7 @@ def set_laser(conn, nm):
 
 def laser_on(conn=None, nm=None, sendresult=True):
     if nm is None:
-        raise ValueError('laser_on needs a wavelength: laser_on_1310 or laser_on_1510')
+        raise ValueError('laser_on needs a wavelength: laser_on_1310, laser_on_1510 or laser_on_1550')
     r = subprocess.run([sys.executable, laser_ctl, 'arm', '-w', str(nm)],
                        capture_output=True, text=True)
     out = (r.stdout + r.stderr).strip()
@@ -280,7 +280,7 @@ def laser_off(conn=None, nm=None, sendresult=True):
     clear tprot first and is deliberately not wired to a one-word command.
     """
     if nm is None:
-        raise ValueError('laser_off needs a wavelength: laser_off_1310 or laser_off_1510')
+        raise ValueError('laser_off needs a wavelength: laser_off_1310, laser_off_1510 or laser_off_1550')
     r = subprocess.run([sys.executable, laser_ctl, 'disarm', '-w', str(nm)],
                        capture_output=True, text=True)
     out = (r.stdout + r.stderr).strip()

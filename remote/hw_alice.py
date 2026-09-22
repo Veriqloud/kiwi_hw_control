@@ -62,7 +62,7 @@ def laser_state(state):
     nm = get_tmp().get('laser')
     if nm is None:
         return ("'laser' is not set in config/tmp.txt -- nothing has said which "
-                "laser is patched in; run hws.py --full_init_1310/1510 or set it")
+                "laser is patched in; run hws.py --full_init_1310/1510/1550 or set it")
     action = 'arm' if state == 'on' else 'disarm'
     r = subprocess.run([sys.executable, laser_ctl, action, '-w', str(nm)],
                        capture_output=True, text=True)

@@ -279,8 +279,8 @@ def qdistance_for_laser(t):
     if nm is None:
         raise KeyError(
             "'laser' is not set in config/tmp.txt -- nothing has said which "
-            "laser is patched in. Run 'hws.py --full_init_1310' or "
-            "'hws.py --full_init_1510'.")
+            "laser is patched in. Run 'hws.py --full_init_<nm>' with nm 1310, "
+            "1510 or 1550.")
     key = f'qdistance_{nm}'
     if key not in t:
         raise KeyError(f"'{key}' is missing from config/tmp.txt -- "
@@ -480,6 +480,7 @@ def rst_config():
     # says which laser is patched in (see qdistance_for_laser).
     t['qdistance_1310'] = 0.25
     t['qdistance_1510'] = 0.25
+    t['qdistance_1550'] = 0.25
     t['fiber_delay_mod'] = 0
     t['fiber_delay'] = 0
     t['fiber_delay_long'] = 0

@@ -3,11 +3,11 @@
 #   (default)          wake -> wait -> health-check -> report QBER + stored keys
 #   --status           report only, no wake (and don't wait for a round)
 #   --init             hws.py --full_init_<nm> (retried up to 3x); REQUIRED after a
-#                      power cycle. Needs --laser, because Alice carries a 1310 and
+#                      power cycle. Needs --laser: an ETS Alice carries a 1310 and
 #                      a 1510 laser and which one is patched in is a fact about the
-#                      bench, not the config. Its `start` step raises
-#                      /tmp/qkd_ready, so the node resumes QKD.
-#   --laser 1310|1510  the laser currently patched in (required with --init)
+#                      bench, not the config; qline1 has the 1550 only. Its `start`
+#                      step raises /tmp/qkd_ready, so the node resumes QKD.
+#   --laser 1310|1510|1550  the laser currently patched in (required with --init)
 #   --tune             hws.py --auto_control if QBER is above tolerance
 #   --use_localhost    reach the nodes through port_forwarding.sh tunnels
 #
@@ -22,12 +22,12 @@ for a in "$@"; do case "$a" in
   --status) STATUS=1 ;; --init) INIT=1 ;; --tune) TUNE=1 ;;
   --use_localhost) LOCAL=--use_localhost ;;
   --laser=*) LASER="${a#--laser=}" ;;
-  1310|1510) LASER="$a" ;;
+  1310|1510|1550) LASER="$a" ;;
   *) echo "unknown arg: $a"; exit 2 ;;
 esac; done
-case "$LASER" in ''|1310|1510) ;; *) echo "unknown laser: $LASER (1310|1510)"; exit 2 ;; esac
+case "$LASER" in ''|1310|1510|1550) ;; *) echo "unknown laser: $LASER (1310|1510|1550)"; exit 2 ;; esac
 [ "$INIT" = 0 ] || [ -n "$LASER" ] || {
-  echo "--init needs the laser: run_qkd.sh --init --laser 1310|1510"; exit 2; }
+  echo "--init needs the laser: run_qkd.sh --init --laser 1310|1510|1550"; exit 2; }
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
 export QLINE_CONFIG_DIR="${QLINE_CONFIG_DIR:?please set it to the config dir for this pair}"

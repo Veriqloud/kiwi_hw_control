@@ -102,10 +102,10 @@ parser = argparse.ArgumentParser(
     description="""
 Options:
 --use_localhost : connect to localhost instead of the IP from network.json (useful for port forwarding)
---full_init_1310 / --full_init_1510
-                : reset and calibrate the system for the laser named. Alice carries both;
-                  the fiber is patched by hand, so the wavelength has to be stated and
-                  there is no bare --full_init.
+--full_init_1310 / --full_init_1510 / --full_init_1550
+                : reset and calibrate the system for the laser named. An ETS Alice
+                  carries 1310 and 1510 with the fiber patched by hand; qline1 has the
+                  1550 only. The wavelength has to be stated, there is no bare --full_init.
 --command       : execute one or more specific commands
 --monitoring    : run the monitoring loop
 
@@ -114,12 +114,10 @@ init                : initialize the FPGA
 sync_gc             : synchronize GC
 compare_gc          : verify the synchronization
 vca_per             : configure VCA percentage
-laser_on_1310 / laser_on_1510
-                    : switch that laser on (current and limit come from the driver's saved config)
-laser_off_1310 / laser_off_1510
-                    : switch that laser off, leaving the TEC at setpoint
-set_laser_1310 / set_laser_1510
-                    : record which laser is patched in; everything wavelength-dependent reads it back
+laser_on_<nm>       : switch that laser on (current and limit come from the driver's saved config)
+laser_off_<nm>      : switch that laser off, leaving the TEC at setpoint
+set_laser_<nm>      : record which laser is patched in; everything wavelength-dependent reads it back
+                      (<nm> is 1310, 1510 or 1550 in all three)
 qdistance           : measure qdistance, into the key of the patched-in laser
 find_vca_nbrcount   : find VCA with a specified number of counts (0–4500 or up to 6000; default: 3000)
 find_am_bias        : find AM bias
@@ -188,6 +186,8 @@ parser.add_argument("--full_init_1310", action="store_true",
                     help="reset and calibrate for the 1310 nm laser")
 parser.add_argument("--full_init_1510", action="store_true",
                     help="reset and calibrate for the 1510 nm laser")
+parser.add_argument("--full_init_1550", action="store_true",
+                    help="reset and calibrate for the 1550 nm laser (qline1)")
 
 # parse arguments
 args = parser.parse_args()
@@ -270,7 +270,7 @@ def full_init(nm):
     interact('start')
 
 
-for nm in (1310, 1510):
+for nm in (1310, 1510, 1550):
     if getattr(args, f'full_init_{nm}'):
         full_init(nm)
 
