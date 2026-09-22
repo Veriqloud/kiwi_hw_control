@@ -1,7 +1,11 @@
 import numpy as np
 # registers value from butterstick project
+# Register 0 bit 1 (BYPASS_REG) routes CKIN1 straight to the output. With the
+# DSPLL in the path, the output phase lands on a different 4.85 GHz VCO period
+# at each power-up (0.2 ns steps, seen as TDC frame jumps of -52/+31 units);
+# neither ICAL nor RST_REG resets it. The peak width is the same in bypass.
 reg = [
-    (  0,0x14),  
+    (  0,0x16),  
     (  2,0x72), 
     (  3,0x15), 
     (  5,0xED), 

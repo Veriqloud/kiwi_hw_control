@@ -917,6 +917,15 @@ def Config_Jic():
     Set_Si5319()
     Get_Id_Si5319()
     Get_Si5319()
+    # Bypass keeps the TDC time frame across power cycles; with the DSPLL in the
+    # path it moves by whole VCO periods (0.2 ns) from one power-up to the next.
+    Get_reg_new(1,'jic', 0x00, 0)
+    reg0 = Get_reg_new(1,'jic', 0x80, 0)[-1]
+    if reg0 & 0x02:
+        print("Jitter cleaner bypass: on")
+    else:
+        print("WARNING: jitter cleaner bypass is off (reg 0 = "+hex(reg0)+"), "
+              "the TDC time frame will move between power cycles")
 
 def Set_AS6501():
     reg_file = open(HW_CONFIG+'registers/tdc/AS6501_regs.txt','r')
