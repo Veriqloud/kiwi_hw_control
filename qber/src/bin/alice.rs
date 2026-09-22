@@ -107,6 +107,9 @@ fn recv_angles(
         let mut m1: [[u32; 4]; 4] = [[0; 4]; 4];
         // decoy statistics
         let mut d: [u32; 4] = [0; 4];
+        // per-intensity-value key-basis totals and errors (same angle pairs as the qber below)
+        let mut t_d: [u32; 4] = [0; 4];
+        let mut e_d: [u32; 4] = [0; 4];
         // alice/bob angle histograms, for checking the basis-choice probabilities
         let mut a: [u32; 4] = [0; 4];
         let mut b: [u32; 4] = [0; 4];
@@ -145,14 +148,22 @@ fn recv_angles(
                     m1[x][y] += 1;
                 }
                 // decoy
-                for j in 0..4 {
-                    if da_expanded[i] == j as u8 {
-                        d[j] += 1;
+                let dv = da_expanded[i] as usize;
+                d[dv] += 1;
+                let key_pair = (x == 1 && y == 0) || (x == 2 && y == 0) || (x == 0 && y == 1) || (x == 0 && y == 2);
+                if key_pair {
+                    t_d[dv] += 1;
+                    let err = if r[i] == 0 { (x == 1 && y == 0) || (x == 0 && y == 1) } else { (x == 2 && y == 0) || (x == 0 && y == 2) };
+                    if err {
+                        e_d[dv] += 1;
                     }
                 }
             }
         }
-        println!("decoy {:?}", d);
+        // raw per-angle-pair bit counts, one line per batch, for offline fringe fits
+        println!("raw m0 {:?} m1 {:?} decoy_t {:?} decoy_e {:?}", m0, m1, t_d, e_d);
+        let q_d: Vec<String> = (0..4).map(|j| if t_d[j] == 0 { "-".to_string() } else { format!("{:.2}%", 100. * e_d[j] as f64 / t_d[j] as f64) }).collect();
+        println!("decoy {:?}  frac1: {:.4}  qber per value: {:?}", d, d[1] as f64 / (d[0] + d[1]).max(1) as f64, q_d);
         let a_total: u32 = a.iter().sum();
         println!(
             "angles alice {:?}  p(bit0=0): {:.4}  p(bit1=0): {:.4}",
