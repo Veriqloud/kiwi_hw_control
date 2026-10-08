@@ -428,7 +428,7 @@ def find_vca(conn, target=3000):
 
     best_count = 0
     best_v = 0
-    for v in [0, 2.5, 5]:
+    for v in [0, 4, 8]:
       ctl.Set_Am2_Bias(v)
       time.sleep(0.2)
       sendc(bob,'get counts')
@@ -441,7 +441,7 @@ def find_vca(conn, target=3000):
 
     best_count = 0
     best_v = 0
-    for v in [0, 2.5, 5]:
+    for v in [-5, 0, 5]:
       ctl.Set_Am_Bias(v)
       time.sleep(0.2)
       sendc(bob,'get counts')
@@ -595,6 +595,16 @@ AM_SETTLE_S = 10
 # stayed at 30-50x the whole time. Each round rests again and re-fines, so the
 # transient is waited out rather than declared a failure.
 AM_SETTLE_ROUNDS = 3
+# Final pass over the null, finer than the 0.1 V one before it. The +-0.2 V
+# probe only asks whether the chosen bias beats its two neighbours 0.2 V away,
+# which a point 0.08 V off the bottom still does, so the coarse grid could stop
+# there and verify as good. Measured on qline1 2026-09-30: the scans settled on
+# -0.90 and verified, while a 0.02 V sweep put the null at -0.82 with 211
+# counts against 543 -- 2.6x more light leaking through at the "verified"
+# bias. That leak is what then collapses the fringe on the plateau pm_shift and
+# sends Best_Shift to a flank, so it is worth nine more points here.
+AM_FINE_RANGE = 0.08
+AM_FINE_STEP = 0.02
 # The +-delta null test only means something while the counts at the null are
 # optical. At a good null very little light gets through, and if the detector's
 # dark counts are comparable to it the ratio is dragged towards 1 however good
@@ -738,6 +748,11 @@ def find_am_bias(conn, range_val=0.5, step=0.1, sendresult=True, max_moves=4):
 
     ctl.Set_Am_Bias(am_bias_opt)
     update_tmp('am_bias_min', am_bias_opt)
+    # Record it as the current bias too, not just as the minimum. The DAC is
+    # now at am_bias_opt, so a tmp.txt that still shows the previous value is
+    # simply wrong: mon and hw report it, `save`/`load` carry it, and it sent
+    # this session chasing an AM null that was not where tmp said it was.
+    update_tmp('am_bias', am_bias_opt)
     sendc(bob, 'done')
     update_tmp('am_mode', am_mode_backup)
     ctl.Update_Dac()
@@ -830,7 +845,7 @@ def loop_find_am_bias(conn):
 
     best_count = 0
     best_v = 0
-    for v in [0, 2.5, 5]:
+    for v in [0, 4, 8]:
       ctl.Set_Am2_Bias(v)
       time.sleep(0.2)
       sendc(bob,'get counts')
@@ -875,6 +890,11 @@ def loop_find_am_bias(conn):
         print(colored("the null moved while the modulator settled; re-fining",
                       "yellow", force_color=True))
         find_am_bias(conn, 0.3, step=0.1, sendresult=False)
+
+    # Settled now, so the fine pass measures the null the modulator actually
+    # rests in rather than one it was still moving through.
+    find_am_bias(conn, AM_FINE_RANGE, step=AM_FINE_STEP, sendresult=False)
+    result, count_double, count_off = verify_am_bias(conn, sendresult=False)
     ratio = count_double / max(count_off, 1)
 
     # Everything above still chases a real null -- the retries and the settle
@@ -930,7 +950,7 @@ def loop_find_gates(conn):
 
 
 #########################################################################
-def find_gates(conn, sendresult=True, force=False):
+def find_gates(conn, sendresult=True, force=False, freeze=False):
     """Place both gates from the interferometer geometry Bob measures.
 
     Bob leads the exchange: he asks for each modulator state he needs and Alice
@@ -950,7 +970,8 @@ def find_gates(conn, sendresult=True, force=False):
     update_tmp('am2_mode', 'off')
     ctl.Update_Decoy()
 
-    sendc(bob, 'find_gates_force' if force else 'find_gates')
+    sendc(bob, 'find_gates_freeze' if freeze else
+               'find_gates_force' if force else 'find_gates')
     pic = b''
     m = ''
     try:
@@ -965,6 +986,17 @@ def find_gates(conn, sendresult=True, force=False):
                 reply = str(t['laser'])
             elif m == 'am_edge':
                 reply = get_tmp().get('am_edge') or gen_seq.DEFAULT_EDGE
+            elif m.startswith('set_am_edge '):
+                # Bob re-imposes the edge frozen for this laser: it is a
+                # property of the system's pulse generator, and a --clean
+                # resets tmp.txt to the default one.
+                name = m.split()[1]
+                if name in gen_seq.EDGES:
+                    update_tmp('am_edge', name)
+                    ctl.Update_Dac()
+                    time.sleep(0.2)
+                else:
+                    reply = 'unknown edge'
             elif m.startswith('report '):
                 print(colored('bob: ' + m[len('report '):], 'cyan', force_color=True))
             elif m.startswith('am_shift '):
@@ -1137,7 +1169,7 @@ def loop_find_am2_bias(conn, x=2):
     bias_2 = t['am2_bias_min']
     best_count = 0
     best_v = 0
-    for v in [0, 2.5, 5]:
+    for v in [-5, 0, 5]:
       ctl.Set_Am_Bias(v)
       time.sleep(0.2)
       sendc(bob,'get counts')
@@ -1409,6 +1441,9 @@ def fs_a(conn):
         rcvc(bob)
     pm_shift = rcv_i(bob)
     hp = rcv_d(bob)
+    # Bob keeps system_constants.json, so he holds Alice's k2 too and sends it
+    # with the half period. 1.0 on a system that has never been measured.
+    k2 = rcv_d(bob)
     if pm_shift != 1000:
         update_tmp('pm_shift', pm_shift_coarse + pm_shift)
         ctl.Update_Dac()
@@ -1419,9 +1454,11 @@ def fs_a(conn):
         print(m)
     update_tmp('angle0', 0)
     update_tmp('angle1', hp)
-    update_tmp('angle2', -hp)
+    update_tmp('angle2', -k2*hp)
     update_tmp('angle3', 2*hp)
     ctl.Update_Dac()
+    if k2 != 1.0:
+        print(f"alice angle2 = -{k2} x angle1 (frozen)")
     ctl.restore_params_alice(backup)
     sendc(conn, 'fs_a '+m)
 
@@ -1488,7 +1525,12 @@ def fd_a_long(conn):
     sendc(conn, 'fd_a_long done')
 
 
-def fz_b(conn):
+def _fz_b():
+    """One fz_b pass. Returns True if Bob moved his zero_pos.
+
+    Bob answers 'ok <zero_pos> <moved>'; a Bob that only says 'ok' is taken as
+    not having moved, which is what a single fz_b always assumed.
+    """
     sendc(bob, 'fz_b')
     backup = ctl.backup_params_alice()
     update_tmp('am_mode', 'double')
@@ -1496,19 +1538,48 @@ def fz_b(conn):
     update_tmp('insert_zeros', 'off')
     ctl.Write_To_Fake_Rng(gen_seq.seq_rng_zeros())
     ctl.Update_Dac()
-    rcvc(bob)
+    reply = rcvc(bob).split()
     update_tmp('insert_zeros', 'on')
     ctl.Write_To_Fake_Rng(gen_seq.seq_rng_zeros())
     ctl.Update_Dac()
     ctl.restore_params_alice(backup)
+    return len(reply) == 3 and reply[2] == '1'
+
+
+def fz_b(conn):
+    _fz_b()
     sendc(conn, 'fz_b done')
 
 
+# fz_a judges Alice's zero_pos against Bob's current one, and fz_b then moves
+# Bob's. From settled values neither moves, but from a reset pair (a --clean
+# puts both at 0) fz_a can accept a position that only agrees with Bob's stale
+# 0, fz_b then moves Bob, and the pair no longer matches: QBER 50 % (qline1,
+# 2026-09-29). Repeating both until neither moves lets them agree, whatever
+# the laser; it costs nothing when they were already settled.
+FZ_ROUNDS = 4
 
 
+def fz(conn):
+    for i in range(FZ_ROUNDS):
+        moved_a = _fz_a()
+        moved_b = _fz_b()
+        print(f"fz round {i + 1}: alice {'moved' if moved_a else 'kept'} "
+              f"zero_pos {get_tmp()['zero_pos']}, bob {'moved' if moved_b else 'kept'}")
+        if not moved_a and not moved_b:
+            sendc(conn, f'fz done: zero_pos pair settled after {i + 1} round(s)')
+            return
+    sendc(conn, colored(f'fz fail: zero_pos still moving after {FZ_ROUNDS} rounds',
+                        'red', force_color=True))
 
 
 def fz_a(conn):
+    _fz_a()
+    sendc(conn, 'fz_a done')
+
+
+def _fz_a():
+    """One fz_a pass. Returns True if Alice's zero_pos changed."""
     sendc(bob, 'fz_a')
     backup = ctl.backup_params_alice()
     #d = get_default()
@@ -1542,20 +1613,22 @@ def fz_a(conn):
 
             if ratio > 3:
                 zero_pos = zp
+                print(f"Found zero_pos {zp} with good ratio={ratio:.2f}")
                 break
 
             if ratio > max_ratio:
                 max_ratio = ratio
                 best_zero_pos = zp
-            else:
-                zero_pos = best_zero_pos
+        else:
+            zero_pos = best_zero_pos
+            print(f"Best zero_pos found after full scan: {zero_pos}, ratio={max_ratio:.2f}")
     sendc(bob, 'ok')
     update_tmp('zero_pos', zero_pos)
     #update_default('zero_pos', zero_pos)
     ctl.Update_Dac()
     rcvc(bob)
     ctl.restore_params_alice(backup)
-    sendc(conn, 'fz_a done')
+    return zero_pos != initial_zero_pos
 
 
 
@@ -1748,13 +1821,23 @@ def set_soft_gates(conn):
 
 
 
+# 3 sigma of Bob's averaged click0+click1 at the qline1 rate; see the note next
+# to adjust_angles_a in hws_bob.py.
+ANGLE_COUNT_MARGIN = 65
+
+
 def adjust_angles_a(conn):
+    # click0+click1 does not depend on angle1: sweeping it 0.15..0.40 on qline1
+    # left the sum inside 2535..2557 while the QBER moved by ten points. This
+    # can confirm an angle, never find one, so the margin below keeps a call
+    # that measured nothing from moving it anyway.
     sendc(bob, 'adjust_angles_a')
 
     t = get_tmp()
     base_angle1 = t['angle1']
     best_angle1 = base_angle1
     max_diff = 0
+    base_diff = 0
 
     for delta in [-0.006,-0.003, 0, 0.003,0.006]:
         angle1_test = base_angle1 + delta
@@ -1772,10 +1855,18 @@ def adjust_angles_a(conn):
 
         sendc(bob, 'get counts')
         diff = rcv_i(bob)
+        if delta == 0:
+            base_diff = diff
 
         if diff > max_diff:
             max_diff = diff
             best_angle1 = angle1_test
+
+    if max_diff - base_diff < ANGLE_COUNT_MARGIN:
+        print(f"adjust_angles_a: best {best_angle1:.4f} beats {base_angle1:.4f} "
+              f"by only {max_diff - base_diff} counts "
+              f"(< {ANGLE_COUNT_MARGIN}); keeping the angle")
+        best_angle1 = base_angle1
 
     angle0 = 0.0
     angle1 = best_angle1
@@ -2027,7 +2118,7 @@ def wait_for_node_idle(timeout=60):
 # on a length prefix that never arrives -- which is what an unknown command
 # used to look like from the outside: a ten minute hang, not an error.
 DATA_COMMANDS = ('verify_gates', 'loop_find_gates', 'find_gates',
-                 'find_gates_force', 'loop_find_gates_new')
+                 'find_gates_force', 'find_gates_freeze', 'loop_find_gates_new')
 
 
 functionmap = {}
@@ -2067,6 +2158,7 @@ functionmap['fd_a'] = fd_a
 functionmap['fd_a_long'] = fd_a_long
 functionmap['fz_a'] = fz_a
 functionmap['fz_b'] = fz_b
+functionmap['fz'] = fz
 functionmap['set_angles_a'] = set_angles_a
 functionmap['adjust_am'] = adjust_am
 functionmap['adjust_am_qber'] = adjust_am_qber
@@ -2158,7 +2250,8 @@ while True:
                     functionmap['set_laser'](conn, nm)
                 elif command.startswith('find_gates'):
                     print('command: ', command)
-                    functionmap['find_gates'](conn, force=command.endswith('_force'))
+                    functionmap['find_gates'](conn, force=command.endswith('_force'),
+                                              freeze=command.endswith('_freeze'))
                 elif command.startswith('save_'):
                     name = command[len('save_'):]
                     functionmap['save'](conn, name)

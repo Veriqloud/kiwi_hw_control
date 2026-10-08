@@ -132,7 +132,14 @@ find_gates          : place both gates from the interferometer geometry. Measure
                       port recombination) off it, and computes qdistance, am_shift, t0,
                       the APD gate width and delay and both soft gates from them. The
                       hardware constants land in Bob's config/system_constants.json.
-find_gates_force    : the same, re-measuring the stored constants instead of reusing them
+find_gates_force    : the same, re-measuring everything instead of reusing it -- including a
+                      frozen geometry, which is ignored for this run and left stored, so the
+                      next plain find_gates goes back to it. To drop a freeze for good use
+                      sysconst_tool.py --unfreeze
+find_gates_freeze   : run once per laser: measures t1/t2 5 times and freezes the median
+                      and its qdistance in Bob's system_constants.json. find_gates (and so
+                      full_init) then always uses the frozen values, and fails if the day's
+                      read is more than 0.15 ns off them. Run again after moving a fiber.
 loop_find_gates_new : find_gates, retried once
 check_gate_edge     : check the physical SPD gate is not on a slope/dip, recentre if it is
 find_sp             : find single peak
@@ -145,6 +152,7 @@ fd_a_long           : find delay long for Alice
 fd_b_long           : find delay long for Bob
 fz_a                : find zero position for Alice
 fz_b                : find zero position for Bob
+fz                  : fz_a then fz_b, repeated until neither moves (what full_init runs)
 adjust_am           : adjust AM
 adjust_soft_gates   : adjust soft gates after calibration
 set_soft_gates      : set soft gates during calibration
@@ -203,7 +211,8 @@ def interact(command):
         pic = rcv_data()
         with open('pics/verify_gates.png', 'wb') as f:
             f.write(pic)
-    elif command in ('find_gates', 'find_gates_force', 'loop_find_gates_new'):
+    elif command in ('find_gates', 'find_gates_force', 'find_gates_freeze',
+                     'loop_find_gates_new'):
         pic = rcv_data()
         with open('pics/find_gates.png', 'wb') as f:
             f.write(pic)
@@ -215,7 +224,11 @@ def interact(command):
         print(f"[error] '{command}' failed: {e}")
         exit(1)
     print(m)
-    if 'fail' in m:
+    # Case-insensitive: the remote messages are not consistent about it, and
+    # "fs_b Fail: pm_shift_Bob is None" slipped past a lowercase test, so
+    # full_init carried on through a step that had just refused to produce an
+    # angle and still reported 'start done' at the end.
+    if 'fail' in m.lower():
         exit(1)
 
 
@@ -261,8 +274,7 @@ def full_init(nm):
     interact('fd_b_long')
     interact('fd_a')
     interact('fd_a_long')
-    interact('fz_a')
-    interact('fz_b')
+    interact('fz')
     interact('adjust_soft_gates')
     interact('adjust_am')
 #    interact('adjust_angles_a')
